@@ -1,0 +1,27 @@
+# Raw and intermediate genomic data (large files, reproducible from scripts)
+data/extracted/
+data/regions/
+data/*.vcf.gz
+data/*.vcf.gz.tbi
+data/*.pgen
+data/*.pvar
+data/*.psam
+data/*.log
+data/vcf_list.txt
+
+# Keep small reference/result files
+!data/pgs001403_autosomal_clean.tsv
+!data/integrated_call_samples_v3.20130502.ALL.panel
+!data/prs_results/
+
+# R and system files
+.Rhistory
+.RData
+.DS_Store
+
+# Third-party downloaded score file (publicly available from PGS Catalog, not ours to redistribute)
+data/PGS001403_hmPOS_GRCh37.txt
+data/PGS001403_hmPOS_GRCh37.txt.gz
+
+# Temporary debugging script, not part of the actual pipeline
+data/test_chr1.sh

@@ -1,0 +1,134 @@
+---
+title: "Modelling Ancestry-Dependent Loss of Polygenic Score Predictive Accuracy: A Simulation-Based Case Study in Bone Mineral Density"
+author: "Enrique Estévez Campo"
+date: today
+format:
+  html:
+    embed-resources: true
+    number-sections: true
+    toc: true
+    code-fold: true
+execute:
+  echo: true
+  warning: false
+---
+
+## Introduction
+
+Polygenic risk scores (PRS) aggregate the effects of many genetic variants, each individually of small effect, into a single score intended to summarize an individual's genetic predisposition to a trait. PRS are increasingly used in research and, cautiously, in clinical contexts -- but almost all large-scale GWAS to date have been conducted predominantly in populations of European ancestry. This creates a well-documented problem: PRS trained on European cohorts tend to lose predictive power when applied to individuals of other ancestries, an effect driven by differences in allele frequency and linkage disequilibrium (LD) structure between the training population and the population of application, rather than by any difference in the underlying biology of the trait.
+
+This project examines that problem using **estimated heel bone mineral density (eBMD)** as a case trait. eBMD was chosen deliberately: it is one of the best-powered GWAS traits available (the source GWAS used here draws on over 400,000 UK Biobank participants), and it connects to bone biology, an area where I have direct prior research experience (see the companion project on trabecular bone microstructure in the Granada Osteological Collection). eBMD is measured by quantitative ultrasound of the calcaneus rather than DXA of the hip/spine; this is a validated proxy for bone health rather than the clinical gold standard, chosen at the GWAS stage for its scalability to biobank-size cohorts. This distinction is treated explicitly throughout.
+
+The goal of this analysis is **not** to demonstrate a novel biological finding. It is to reproduce, understand, and critically evaluate a well-known methodological problem in population genomics, using real data end to end -- variant extraction, score calculation, and a principled (not circular) simulation of ancestry-dependent predictive accuracy loss.
+
+**A scope clarification made explicit up front:** true PRS portability, in the strictest sense, requires genotype -> PRS -> *observed* phenotype in each ancestry group. 1000 Genomes provides no phenotype data, so this project instead models genotype -> PRS -> *simulated* phenotype under a documented heritability assumption. What is evaluated here is therefore more precisely described as **ancestry-dependent attenuation of simulated PRS predictive accuracy**, not measured real-world portability. The simulation framework further does not attempt to model the full additive genetic architecture of eBMD; it specifically models the loss of correlation between a European-trained PRS and an underlying additive genetic component, which is a narrower and more tractable question.
+
+## Data and Methods
+
+### Polygenic score
+
+We used **PGS001403** (Tanigawa et al. 2022, *PLOS Genetics*), an eBMD score comprising 8,285 variants, trained on UK Biobank participants of European ("white British") ancestry, harmonized to GRCh37. This build matches 1000 Genomes Phase 3, avoiding the need for liftover.
+
+After restricting to autosomes (chrX/XY excluded due to sex-dependent dosage complications, a decision made explicit here rather than handled with an ad hoc rule) and removing one malformed record, 7,834 variants remained as scoring candidates.
+
+### Genotype data
+
+Genotypes were drawn from **1000 Genomes Phase 3** (the same reference panel used in the companion population-structure project), extracted directly from the public FTP via indexed remote queries (`bcftools view -R`) rather than downloading full per-chromosome VCFs (which would have required >20GB). Variants were merged across the 22 autosomes and converted to PLINK2 binary format, with variant IDs standardized to `chr:pos:ref:alt` to enable unambiguous matching against the scoring file.
+
+### PRS calculation
+
+Scores were calculated with `plink2 --score`, which performs allele matching (including strand/orientation handling) rather than a hand-rolled join. 7,691 of 7,834 candidate variants (98.2%) were matched and used. This overlap rate is discussed further in Results.
+
+### Phenotype simulation
+
+Phenotypes were simulated under an additive model:
+
+$$\text{phenotype} = \sqrt{h^2} \times g + \sqrt{1-h^2} \times \epsilon$$
+
+where $g$ is a standardized genetic value, $\epsilon \sim N(0,1)$ is environmental noise, and $h^2$ is a heritability assumption anchored to Kemp et al. (2017, *Nature Genetics*), who report that genome-wide significant eBMD loci alone explain approximately 12% of phenotypic variance. True SNP-based heritability including sub-threshold polygenic signal is expected to be somewhat higher; a central value of $h^2=0.20$ is used throughout unless otherwise noted, and its sensitivity is assessed directly in Results.
+
+Two versions of this simulation were run, presented as a methodological progression:
+
+**Version 1 (naive):** $g$ = the standardized PRS itself, with no adjustment for ancestry. This implicitly assumes the PRS is an equally reliable proxy for the true genetic value in every population -- the assumption that PRS portability research shows to be false.
+
+**Version 2 (FST-informed attenuation):** $g = \rho \times \text{PRS}_z + \sqrt{1-\rho^2} \times \eta$, where $\eta \sim N(0,1)$ is independent noise and $\rho$ is a population-specific correlation between the PRS and the true genetic value: as $\rho \to 1$, the PRS is treated as an increasingly faithful proxy for the true genetic value; as $\rho \to 0$, the PRS carries almost no information about it. $\rho$ is modeled as $\rho = e^{-k \times F_{ST}}$, so that populations more genetically distant from the training population (higher $F_{ST}$) are assigned lower $\rho$. $F_{ST}$ values relative to EUR were taken directly from the companion population-structure project (chr1, Hudson estimator, PLINK2), not recalculated. $F_{ST}$ is termed "informed" rather than "attenuated" deliberately: it is not the causal mechanism of portability loss, but an available, genome-wide proxy for population divergence used to inform the attenuation function.
+
+The decay constant $k$ was calibrated using a **single anchor point**: the AFR-EUR pair, using the published AFR R² of 0.026. AFR was chosen specifically as the calibration population because it represents the ancestry group with the largest documented portability reduction for European-trained PRS in the literature, making it the most informative and most conservative single point to anchor the model on. EAS and SAS were deliberately left unfit, to serve as an independent check on whether the model generalizes.
+
+To address sampling variability inherent to any stochastic simulation, the attenuated simulation was **repeated across multiple independent replicates** (500 for the central $h^2=0.20$ analysis; 300 per value in the sensitivity analysis below) with independent random noise draws per replicate. Results are reported as mean R² ± SD, with 95% empirical simulation intervals (the 2.5th-97.5th percentiles across replicates) -- not confidence intervals in the classical inferential sense, since these derive directly from repeated stochastic simulation rather than from a sampling-distribution estimator.
+
+## Results
+
+### PRS distribution by superpopulation
+
+@fig-distribution shows the distribution of the raw PRS across the five 1000 Genomes superpopulations. Distributions are unimodal with broadly comparable shape and spread; mean score differs modestly between groups (AFR highest, AMR lowest). This difference reflects allele frequency divergence at the scored variants, not a claim about true genetic differences in bone density between populations.
+
+![PRS distribution by superpopulation](../data/prs_results/prs_distribution_by_superpop.png){#fig-distribution}
+
+### Naive simulation: a demonstration of circularity
+
+@tbl-naive shows R² (PRS predicting simulated phenotype) under the naive simulation, from a single realization. EUR (0.195) is reasonably close to the published reference estimate (0.181), but the cross-population pattern is not recovered: SAS shows the highest R² of all five groups, and AFR (0.102) is roughly four times higher than the published value (0.026).
+
+| Superpopulation | R² (naive simulation) | R² (published) |
+|---|---|---|
+| SAS | 0.257 | 0.082 |
+| EUR | 0.195 | 0.181 |
+| EAS | 0.155 | 0.107 |
+| AFR | 0.102 | 0.026 |
+
+: Naive simulation results, single realization {#tbl-naive}
+
+This is an expected consequence of the model's construction, not an error in implementation: by design, the naive model treats the PRS as an equally faithful proxy for the true genetic value in every population. Since portability loss specifically arises from the PRS being a *worse* proxy outside the training population, a simulation that doesn't encode that asymmetry cannot recover it.
+
+### FST-informed simulation: Monte Carlo results (n = 500 replicates, h² = 0.20)
+
+@fig-mc and @tbl-mc show results after attenuating simulated genetic signal by population-level $F_{ST}$ relative to EUR, calibrated on the AFR-EUR pair only, repeated across 500 independent replicates to quantify sampling variability.
+
+![R² by ancestry: FST-informed simulation (mean ± 95% empirical simulation interval, n=500) vs published reference estimate](../data/prs_results/r2_montecarlo_plot.png){#fig-mc}
+
+| Superpopulation | R² mean (SD) | 95% empirical simulation interval | R² published |
+|---|---|---|---|
+| EUR | 0.203 (0.031) | 0.148 -- 0.264 | 0.181 |
+| SAS | 0.120 (0.028) | 0.069 -- 0.176 | 0.082 |
+| EAS | 0.046 (0.018) | 0.017 -- 0.083 | 0.107 |
+| AFR | 0.028 (0.013) | 0.009 -- 0.054 | 0.026 |
+
+: FST-informed simulation, Monte Carlo summary (AMR excluded: no published reference estimate available) {#tbl-mc}
+
+EUR and AFR -- the anchor pair plus the population the model was *not* fit to -- both have published values falling within their simulated 95% empirical simulation intervals, and AFR is consistently the lowest of the four across replicates. This is a genuine, stable improvement over the naive model.
+
+EAS and SAS, however, consistently invert their expected order across all 500 replicates: SAS (lower $F_{ST}$ to EUR: 0.0325) shows *higher* simulated R² than EAS (higher $F_{ST}$: 0.0936), while the published pattern is the reverse (EAS 0.107 > SAS 0.082). The stability of this inversion under repeated simulation confirms it is a systematic property of the model, not sampling noise from a single realization.
+
+### Sensitivity to the heritability assumption
+
+Since $h^2=0.20$ is an assumption rather than a measured quantity, the FST-informed simulation was repeated at $h^2 = 0.12$ (the Kemp et al. floor, capturing only genome-wide significant loci), $h^2 = 0.20$ (central estimate), and $h^2 = 0.30$ (a plausible upper bound for total SNP-based heritability), with 300 replicates per value. @fig-h2sens summarizes the results.
+
+![Sensitivity of FST-informed simulation results to the heritability assumption](../data/prs_results/h2_sensitivity_plot.png){#fig-h2sens}
+
+Two findings from this sensitivity check matter for interpreting the main result:
+
+1. **The EAS/SAS inversion is robust to $h^2$.** SAS shows higher simulated R² than EAS at all three heritability values tested (h²=0.12: 0.082 vs 0.040; h²=0.20: 0.121 vs 0.046; h²=0.30: 0.162 vs 0.050). This is not an artifact of the specific $h^2=0.20$ choice -- it is a property of the $F_{ST}$-based attenuation function itself, independent of the assumed heritability.
+2. **AFR's fit to its reference value is not independently informative.** Because AFR is the calibration anchor, its simulated R² remains close to 0.026 across all three $h^2$ values (0.029, 0.027, 0.027) essentially by construction, not as an independent validation of the model.
+3. **EUR's fit is more sensitive to $h^2$ than AFR's.** At $h^2=0.30$, simulated EUR R² (0.301) is roughly 1.7x the published value (0.181), compared to a close match at $h^2=0.20$ (0.203 vs 0.181). The EUR comparison is therefore informative about the model but is not fully insensitive to the heritability choice, unlike AFR.
+
+## Discussion
+
+The EAS/SAS inversion is the most informative result in this analysis, because it is a systematic, reproducible failure of the model in an interpretable direction -- not noise, and now shown to be robust across the tested heritability range. $F_{ST}$ is a genome-wide average measure of population divergence; it does not capture the LD structure specific to the ~7,700 variants that compose *this particular score*. Two populations with similar overall genetic distance to the training population can differ substantially in how well their local LD around the scored variants tags the true (unobserved) causal variants. This is consistent with the broader PRS portability literature (Martin et al. and successors), which identifies LD mismatch -- not global genetic distance alone -- as a primary driver of portability loss.
+
+Put differently: this failure reveals why simplistic ancestry-distance models are insufficient on their own. A model built only on $F_{ST}$ recovers the headline result (Europeans predict best, Africans predict worst) but cannot recover finer-grained ordering among intermediate populations, because it has no access to variant-level LD information. More sophisticated approaches would replace genome-wide $F_{ST}$ with ancestry-specific, LD-aware metrics -- for example, LD-score-derived portability estimates, or forward simulation of true causal variants under population-specific LD using tools such as `msprime` or `stdpopsim`. This is noted here as a natural extension rather than implemented, to keep the scope of this project tractable.
+
+## Limitations
+
+- **This project models attenuation of simulated PRS predictive accuracy, not measured real-world PRS portability.** True portability assessment requires observed phenotypes in each ancestry group, which 1000 Genomes does not provide.
+- **The simulation framework models loss of correlation between the PRS and an underlying additive genetic component, not the full genetic architecture of eBMD.** A PRS built from ~8,000 variants necessarily omits some causal signal, incorporates estimation error and shrinkage, and is itself an imperfect proxy for genetic architecture even within its training population; this framework specifically targets the ancestry-dependent component of that imperfection.
+- **eBMD is a proxy phenotype.** Heel quantitative ultrasound correlates with but is not equivalent to DXA-measured bone mineral density at the hip or spine, the clinical gold standard for osteoporosis diagnosis.
+- **chrX/XY variants (~1.5% of the score) were excluded** due to sex-dependent dosage handling complexity, rather than incorporated with an ad hoc coding rule.
+- **The FST-informed model is calibrated on a single anchor pair (AFR-EUR)**, chosen because it represents the largest documented portability loss in the literature; it is not expected to, and does not, perfectly reproduce every population's published R², and this is discussed rather than concealed.
+- **AFR's agreement with its published reference value is partly by construction**, since it is the calibration anchor; EUR (not used for calibration) and the EAS/SAS ordering are the more independently informative checks on the model.
+- **AMR was excluded from the simulated-vs-published comparison** because Tanigawa et al. (2022) do not report a published R² for admixed American ancestry for this score.
+- **$F_{ST}$ is a genome-wide summary statistic, not a mechanistic model of LD mismatch.** It was deliberately termed "FST-informed" rather than "FST-based" or "FST-driven" throughout this report to avoid overstating what it captures.
+- **The $h^2=0.20$ assumption is a documented modeling choice, not a measured value**; its sensitivity is assessed directly (Results), and the central qualitative finding (EAS/SAS inversion) is robust to it, though the EUR fit specifically is not fully insensitive to it.
+
+## Conclusion
+
+This project set out to model ancestry-dependent loss of PRS predictive accuracy using real 1000 Genomes data and a well-powered public score, evaluated with reproducibility in mind (Monte Carlo simulation across replicates and across a range of heritability assumptions) rather than a single point estimate. The naive simulation illustrated why a circular approach fails; the FST-informed version, calibrated on a single independent anchor point and validated across replicates and heritability values, recovered the headline EUR/AFR contrast but not the finer EAS/SAS ordering -- a stable, reproducible result that is itself consistent with, and helps illustrate, the established finding that PRS portability depends on population-specific LD structure and not solely on global genetic distance. **The main contribution of this analysis is therefore not a predictive portability model, but a demonstration of why ancestry distance alone is insufficient to explain PRS transferability.**
