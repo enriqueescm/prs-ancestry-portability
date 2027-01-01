@@ -11,8 +11,9 @@ echo "First few lines of score file:"
 head -3 plink_score_file.tsv
 wc -l plink_score_file.tsv
 
-# Run PLINK2 scoring
+# Run PLINK2 scoring. NOTE: plink_score_file.tsv has no header line, so the 'header' modifier must NOT be used
+# (an earlier version used it and silently dropped the first variant)
 plink2 --pfile extracted/prs_variants_1000g \
-    --score plink_score_file.tsv 1 2 3 header no-mean-imputation \
+    --score plink_score_file.tsv 1 2 3 no-mean-imputation \
     --out prs_results/eBMD_PGS001403
 

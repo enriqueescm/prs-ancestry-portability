@@ -1,0 +1,6 @@
+super_pop,n,n_variants,expected_var_HWE_LE,empirical_var,empirical_over_expected,expected_var_rel_EUR,empirical_var_rel_EUR
+EUR,503,7692,1.225872e-03,1.709110e-03,1.394,1.000,1.000
+SAS,489,7692,1.147062e-03,1.453589e-03,1.267,0.936,0.850
+EAS,504,7692,1.038616e-03,1.299758e-03,1.251,0.847,0.760
+AMR,347,7692,1.185309e-03,1.709745e-03,1.442,0.967,1.000
+AFR,661,7692,9.076859e-04,1.020040e-03,1.124,0.740,0.597

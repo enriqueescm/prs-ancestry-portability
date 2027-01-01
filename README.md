@@ -1,34 +1,41 @@
 # PRS Ancestry Portability: A Simulation-Based Case Study in Bone Mineral Density
 
-Polygenic risk scores (PRS) trained on European-ancestry cohorts are known to lose predictive power when applied to other ancestries. This project reproduces and investigates that problem end to end -- real variant extraction, real PRS calculation, and a principled simulation of predictive accuracy loss -- using **estimated heel bone mineral density (eBMD)** as the case trait.
+A worked example of how a European-trained polygenic score (PGS001403, heel eBMD) behaves across ancestries, using real 1000 Genomes Phase 3 genotypes end to end, plus a transparent test of a simple attenuation model against published ancestry-specific R² values.
 
 **[Read the full report](https://enriqueescm.github.io/prs-ancestry-portability/report/prs_ancestry_portability_report.html)** (or open `report/prs_ancestry_portability_report.html` locally)
 
-## Key finding
+## What this project does and does not show
 
-A naive phenotype simulation, where the PRS is treated as an equally reliable proxy for true genetic value in every population, fails to reproduce known portability loss -- a demonstration of circularity, not a bug. Attenuating the simulation by population-level $F_{ST}$ (calibrated on a single AFR-EUR anchor point, to avoid fitting the answer we already knew) recovers the headline EUR/AFR contrast, but consistently -- across 500 Monte Carlo replicates and three tested heritability values -- **inverts the expected EAS/SAS ordering**. This is the most informative result in the project: it demonstrates that global genetic distance ($F_{ST}$) alone is insufficient to explain PRS portability, which instead depends on population-specific linkage disequilibrium structure at the scored variants -- consistent with, and illustrating with original data, the broader PRS portability literature (Martin et al. and successors).
+1000 Genomes has no phenotypes, so **portability is not measured here**. The project:
+
+1. **Builds and validates a pipeline.** Remote extraction of 7,834 candidate autosomal variants from 22 VCFs (no full download), PRS calculation with PLINK2 (7,692 variants matched, 98.2%), and an independent Python recomputation of the scores that reproduces PLINK2 and exposed one pipeline error (a `--score header` flag that silently dropped the first variant), now corrected.
+2. **Describes the real score by ancestry.** Score variance is lower outside Europe (AFR realized variance is 60% of EUR's), and scored variants are positively correlated in every population, least in AFR. These are descriptive diagnostics, not accuracy estimates.
+3. **Tests a one-parameter $F_{ST}$-based attenuation model** (calibrated on AFR only) against published R² values. Under this model the simulated R² equals $h^2\rho^2$ analytically, so agreement for AFR (calibration target) and EUR ($\rho = 1$) is built in. The one independent check, EAS, fails, and the SAS > EAS ordering follows directly from the $F_{ST}$ inputs.
+
+**Main takeaway (a negative one):** neither genome-wide $F_{ST}$ nor the variance of the score reproduces the published ancestry-specific accuracy. Explaining it would need LD-aware information (e.g., LD between scored and causal variants per population), which this project does not include.
 
 ## Data
 
 - **PRS**: [PGS001403](https://www.pgscatalog.org/score/PGS001403/) (Tanigawa et al. 2022, *PLOS Genetics*), 8,285-variant eBMD score trained on UK Biobank European ancestry, GRCh37.
-- **Genotypes**: 1000 Genomes Phase 3, 7,834 autosomal candidate variants extracted via indexed remote `bcftools` queries (no full-genome download required).
-- **Phenotype**: simulated (1000 Genomes has no associated phenotype data); heritability assumption documented and sensitivity-tested ($h^2 = 0.12, 0.20, 0.30$).
+- **Genotypes**: 1000 Genomes Phase 3 (2,504 individuals, 5 superpopulations).
+- **Reference accuracy**: published R² by ancestry from the PGS Catalog evaluation of PGS001403 (used as point estimates).
+- **Phenotype**: simulated, with $h^2 = 0.12, 0.20, 0.30$ (anchored to Kemp et al. 2017).
 
-## Pipeline
+## Pipeline (`data/`)
 
-1. `split_regions.sh` / `extract_variants.sh` -- remote variant extraction from 1000 Genomes by chromosome
-2. `make_vcf_list.sh` / `merge_and_convert.sh` -- concatenation and conversion to PLINK2 format
-3. `run_prs_score.sh` -- PRS calculation (`plink2 --score`, 98.2% variant match rate)
-4. `analyze_prs_distribution.R` -- PRS distribution by superpopulation
-5. `simulate_phenotype_and_r2.R` -- naive phenotype simulation (circularity demonstration)
-6. `simulate_phenotype_fst_attenuation.R` / `simulate_montecarlo.R` -- FST-informed attenuation, single-point calibration, Monte Carlo validation (n=500)
-7. `sensitivity_h2.R` -- heritability sensitivity analysis
+1. `split_regions.sh`, `extract_variants.sh` -- remote variant extraction per chromosome
+2. `make_vcf_list.sh`, `merge_and_convert.sh` -- concatenation, PLINK2 conversion
+3. `run_prs_score.sh` -- PRS with `plink2 --score`
+4. `compute_expected_prs_variance.py` -- independent score recomputation (validation) and variance by ancestry
+5. `analyze_prs_distribution.R` -- PRS distribution by superpopulation
+6. `simulate_phenotype_and_r2.R` -- naive simulation (no ancestry adjustment)
+7. `simulate_phenotype_fst_attenuation.R`, `simulate_montecarlo.R`, `sensitivity_h2.R` -- $F_{ST}$-informed model, 500 replicates, $h^2$ sensitivity
 8. `report/prs_ancestry_portability_report.qmd` -- full Quarto report
 
 ## Requirements
 
-PLINK2, bcftools/tabix, R (dplyr, ggplot2, readr, tidyr, purrr), Quarto.
+PLINK2, bcftools/tabix, Python 3 with numpy, R (dplyr, ggplot2, readr, tidyr, purrr), Quarto.
 
 ## Limitations
 
-This project models *ancestry-dependent attenuation of simulated PRS predictive accuracy*, not measured real-world portability (no phenotype data exists for 1000 Genomes). eBMD is a heel ultrasound proxy, not DXA. Full limitations and methodological caveats are documented in the report.
+Simulated phenotype; heel ultrasound eBMD rather than DXA; chrX/XY excluded; $F_{ST}$ from chr1 only; 31 variants at multiallelic sites not matched by the PLINK2 ID scheme; published reference estimates taken without their own uncertainty. Details in the report.
